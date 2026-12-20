@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111827">
+<title>AI Trio</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#0b1020;color:#edf2ff}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:linear-gradient(160deg,#111a31,#090d18)}
+header{padding:18px 16px;border-bottom:1px solid #29334b;position:sticky;top:0;background:#10182beF;backdrop-filter:blur(10px)}
+h1{margin:0;font-size:23px}header p{margin:4px 0 0;color:#aab6d0;font-size:13px}
+main{max-width:850px;margin:auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+.panel{background:#121b2e;border:1px solid #2a3650;border-radius:16px;padding:14px}
+label{display:block;color:#b8c5df;font-size:13px;margin-bottom:7px}
+input,textarea{width:100%;border:1px solid #394765;background:#0c1425;color:#fff;border-radius:10px;padding:12px;font:inherit}
+textarea{min-height:76px;resize:vertical}
+button{border:0;border-radius:10px;padding:11px 15px;background:#6b8cff;color:#081020;font-weight:700;font-size:14px}
+button.secondary{background:#26334e;color:#eaf0ff}button:disabled{opacity:.5}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}
+#feed{display:flex;flex-direction:column;gap:10px}
+.msg{padding:13px;border-radius:13px;background:#17233a;border:1px solid #2c3a56;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.msg.user{border-color:#536fc4;background:#18294b}.who{font-size:12px;color:#a9bdf7;font-weight:700;margin-bottom:6px}
+.note{font-size:12px;color:#9eabc4;line-height:1.45}
+.status{color:#b8c5df;font-size:13px;min-height:18px}
+@media(min-width:650px){main{padding:24px}.panel{padding:18px}}
+</style>
+</head>
+<body>
+<header><h1>✦ AI Trio</h1><p>Общий разговор двух ИИ и тебя</p></header>
+<main>
+<section class="panel">
+  <label for="password">Пароль доступа к чату</label>
+  <input id="password" type="password" autocomplete="current-password" placeholder="Введи пароль, заданный в Cloudflare">
+  <p class="note">Пароль не публикуется в GitHub. Он проверяется сервером Cloudflare.</p>
+</section>
+<section class="panel">
+  <div class="row">
+    <button id="send" disabled>Отправить обоим ИИ</button>
+    <button id="stop" class="secondary" disabled>Остановить</button>
+    <button id="clear" class="secondary">Очистить чат</button>
+  </div>
+  <p class="status" id="status">Введи пароль, затем напиши первое сообщение.</p>
+</section>
+<section id="feed" aria-live="polite"></section>
+<section class="panel">
+  <label for="message">Твоё сообщение</label>
+  <textarea id="message" placeholder="Напиши что-нибудь для обоих участников..."></textarea>
+  <p class="note">За одно твоё сообщение каждый ИИ отвечает один раз. История пока хранится в этом браузере и сбросится при очистке страницы/браузера.</p>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let history = [];
+let stopped = false;
+let busy = false;
+
+function addMessage(who, text, cls="") {
+  const box = document.createElement("article");
+  box.className = "msg " + cls;
+  const title = document.createElement("div");
+  title.className = "who";
+  title.textContent = who;
+  const body = document.createElement("div");
+  body.textContent = text;
+  box.append(title, body);
+  $("feed").append(box);
+  box.scrollIntoView({behavior:"smooth",block:"end"});
+}
+function setBusy(value) {
+  busy = value;
+  $("send").disabled = value || !$("password").value.trim();
+  $("stop").disabled = !value;
+}
+$("password").addEventListener("input", () => $("send").disabled = busy || !$("password").value.trim());
+$("clear").onclick = () => { stopped = true; history = []; $("feed").replaceChildren(); $("status").textContent = "История очищена."; };
+$("stop").onclick = () => { stopped = true; $("status").textContent = "Остановка запрошена…"; };
+async function ask(agent) {
+  const response = await fetch("/api/chat", {
+    method:"POST",
+    headers:{"content-type":"application/json","x-app-password":$("password").value},
+    body:JSON.stringify({agent,messages:history})
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Ошибка сервера");
+  return data.text;
+}
+$("send").onclick = async () => {
+  const text = $("message").value.trim();
+  if (!text || busy) return;
+  stopped = false;
+  history.push({role:"user",content:text});
+  addMessage("Ты",text,"user");
+  $("message").value = "";
+  setBusy(true);
+  try {
+    $("status").textContent = "Gemma 4 думает…";
+    const a = await ask("gemma");
+    if (stopped) return;
+    history.push({role:"assistant",content:"Gemma 4: "+a});
+    addMessage("Gemma 4",a);
+    $("status").textContent = "Второй участник думает…";
+    const b = await ask("opponent");
+    if (stopped) return;
+    history.push({role:"assistant",content:"GLM: "+b});
+    addMessage("GLM 4.7 Flash",b);
+    $("status").textContent = "Оба участника ответили.";
+  } catch (e) {
+    $("status").textContent = "Ошибка: "+e.message;
+  } finally { setBusy(false); }
+};
+</script>
+</body>
+</html>
